@@ -1,0 +1,51 @@
+name: PR 5902 Swift Sound screenshots
+
+on:
+  push:
+    branches: [pr5902-sound-evidence]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        build:
+          - { name: before, ref: 23b016cdac9811c34afac3628bb23740db0a268a }
+          - { name: after, ref: 5565f6bd61e1f8e35bfc42c726116e11cd641264 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.build.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+      - name: Render the Swift launcher's Sound page
+        env:
+          OPENOMSI_RUST_PROFILE: dev
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          EXPECTED_REVISION: ${{ matrix.build.ref }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_REVISION"
+          sw_vers
+          xcodebuild -version
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("apple/Tools/LauncherShots.swift")
+          text = path.read_text()
+          needle = "MainActor.assumeIsolated {\n"
+          assert text.count(needle) == 1
+          path.write_text(text.replace(needle, needle + '    UserDefaults.standard.set("sound", forKey: "settings-tab")\n'))
+          PY
+          scripts/build-apple.sh shots "$RUNNER_TEMP/launcher-sound" 1280x1100 settings
+          test -s "$RUNNER_TEMP/launcher-sound/settings.png"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: swift-sound-${{ matrix.build.name }}
+          path: ${{ runner.temp }}/launcher-sound/settings.png
+          if-no-files-found: error
